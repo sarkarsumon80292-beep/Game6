@@ -1,0 +1,199 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pro Number Puzzle - Dual Slot</title>
+    <style>
+        :root {
+            --bg: #050505;
+            --surface: #121212;
+            --accent: #ff4081; /* Pinkish Accent */
+            --text: #ffffff;
+            --tile-bg: #252525;
+            --empty-bg: rgba(255, 255, 255, 0.05);
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+        body {
+            margin: 0; background-color: var(--bg); color: var(--text);
+            font-family: 'Segoe UI', sans-serif;
+            display: flex; flex-direction: column; height: 100vh;
+            justify-content: center; align-items: center; overflow: hidden;
+        }
+
+        .app-bar {
+            position: absolute; top: 0; width: 100%; padding: 15px 20px;
+            background: var(--surface); display: flex; justify-content: space-between;
+            align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.5); z-index: 10;
+        }
+
+        .stats { display: flex; gap: 15px; font-weight: bold; }
+        
+        .level-banner { margin-bottom: 10px; font-size: 1.2rem; color: var(--accent); letter-spacing: 2px; }
+
+        .game-area {
+            width: 92vw; max-width: 420px; aspect-ratio: 1/1;
+            padding: 10px; background: #000; border-radius: 12px;
+            display: grid; gap: 8px; border: 1px solid #333;
+        }
+
+        .tile {
+            background: var(--tile-bg); color: white; display: flex;
+            align-items: center; justify-content: center; font-weight: bold;
+            border-radius: 8px; transition: transform 0.1s, background 0.2s;
+            cursor: pointer; font-size: 1.8rem;
+            box-shadow: inset 0 0 10px rgba(255,255,255,0.05);
+        }
+
+        .tile:active { transform: scale(0.95); background: var(--accent); }
+
+        .tile.empty {
+            background: var(--empty-bg); border: 1px dashed #444;
+            box-shadow: none; pointer-events: none;
+        }
+
+        #win-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); display: none;
+            flex-direction: column; justify-content: center; align-items: center; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-bar">
+    <div style="font-weight:900; color:var(--accent)">DUAL PUZZLE</div>
+    <div class="stats">
+        <span>LVL: <span id="lvl-ui">1</span></span>
+        <span>MOVES: <span id="move-ui">0</span></span>
+    </div>
+</div>
+
+<div class="level-banner">TARGET: ARRANGE NUMBERS</div>
+<div id="board" class="game-area"></div>
+
+<div id="win-overlay">
+    <h1 style="color:var(--accent)">MAZA AA GAYA!</h1>
+    <p>Level Complete... Next Challenge Loading</p>
+</div>
+
+<script>
+    let level = 1;
+    let moves = 0;
+    let size = 3;
+    let tiles = [];
+
+    const board = document.getElementById('board');
+    const lvlUI = document.getElementById('lvl-ui');
+    const moveUI = document.getElementById('move-ui');
+    const winOverlay = document.getElementById('win-overlay');
+
+    // --- Audio System ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playNote(f, d) {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.frequency.value = f;
+        g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + d);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + d);
+    }
+
+    function setupGame() {
+        if (level <= 5) size = 3;
+        else if (level <= 15) size = 4;
+        else size = 5;
+
+        moves = 0;
+        moveUI.textContent = moves;
+        lvlUI.textContent = level;
+
+        // Create tiles: Total slots = size*size. 
+        // We want 2 empty slots, so numbers will be from 1 to (size*size - 2)
+        const totalSlots = size * size;
+        tiles = [];
+        for(let i = 1; i <= totalSlots - 2; i++) tiles.push(i);
+        tiles.push(null); // First empty slot
+        tiles.push(null); // Second empty slot
+        
+        shuffle();
+        render();
+    }
+
+    function render() {
+        board.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+        board.innerHTML = '';
+        tiles.forEach((num, i) => {
+            const el = document.createElement('div');
+            el.className = `tile ${num === null ? 'empty' : ''}`;
+            el.textContent = num || '';
+            if (num) el.onclick = () => handleMove(i);
+            board.appendChild(el);
+        });
+    }
+
+    function handleMove(idx) {
+        // Find if any of the two empty slots are adjacent
+        const row = Math.floor(idx/size), col = idx % size;
+        let moved = false;
+
+        tiles.forEach((val, emptyIdx) => {
+            if (val === null && !moved) {
+                const eRow = Math.floor(emptyIdx/size), eCol = emptyIdx % size;
+                if (Math.abs(row - eRow) + Math.abs(col - eCol) === 1) {
+                    tiles[emptyIdx] = tiles[idx];
+                    tiles[idx] = null;
+                    moves++;
+                    moveUI.textContent = moves;
+                    playNote(400, 0.1);
+                    moved = true;
+                }
+            }
+        });
+
+        if (moved) {
+            render();
+            checkWin();
+        }
+    }
+
+    function shuffle() {
+        for (let i = 0; i < 200; i++) {
+            const empties = tiles.map((v, i) => v === null ? i : null).filter(v => v !== null);
+            const randomEmpty = empties[Math.floor(Math.random() * empties.length)];
+            const r = Math.floor(randomEmpty/size), c = randomEmpty % size;
+            const neighbors = [];
+            if(r > 0) neighbors.push(randomEmpty - size);
+            if(r < size-1) neighbors.push(randomEmpty + size);
+            if(c > 0) neighbors.push(randomEmpty - 1);
+            if(c < size-1) neighbors.push(randomEmpty + 1);
+            const randPos = neighbors[Math.floor(Math.random() * neighbors.length)];
+            if(tiles[randPos] !== null) {
+                [tiles[randomEmpty], tiles[randPos]] = [tiles[randPos], tiles[randomEmpty]];
+            }
+        }
+    }
+
+    function checkWin() {
+        // Winning condition: 1, 2, 3... followed by two nulls at the end
+        const isWin = tiles.slice(0, -2).every((t, i) => t === i + 1);
+        if (isWin && moves > 0) {
+            playNote(600, 0.2); setTimeout(() => playNote(800, 0.4), 100);
+            winOverlay.style.display = 'flex';
+            setTimeout(() => {
+                winOverlay.style.display = 'none';
+                level++;
+                setupGame();
+            }, 2000);
+        }
+    }
+
+    window.onload = () => {
+        document.body.addEventListener('click', () => audioCtx.resume(), {once:true});
+        setupGame();
+    };
+</script>
+</body>
+</html>
